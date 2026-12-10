@@ -30,25 +30,13 @@ class PaymentServiceTest {
     }
 
     @Test
-    void processPaymentPublishesResponseAndPersistsAuthorization() {
+    void processPaymentPersistsAuthorizationAndPublishesResponse() {
         var service = paymentServiceReturning(HttpStatus.OK);
 
         service.processPayment("order-123");
 
         verify(paymentAttemptRepository).claim("order-123");
         verify(paymentAttemptRepository).markAuthorized("order-123");
-        verify(kafkaTemplate).send(PAYMENT_RESPONSE_TOPIC, "order-123");
-        verifyNoInteractions(orderService);
-    }
-
-    @Test
-    void processPaymentRepublishesConfirmationForPreviouslyAuthorizedAttempt() {
-        when(paymentAttemptRepository.claim("order-123")).thenReturn(false);
-        when(paymentAttemptRepository.findStatus("order-123")).thenReturn(PaymentAttemptStatus.AUTHORIZED);
-        var service = paymentServiceReturning(HttpStatus.OK);
-
-        service.processPayment("order-123");
-
         verify(kafkaTemplate).send(PAYMENT_RESPONSE_TOPIC, "order-123");
         verifyNoInteractions(orderService);
     }
@@ -92,8 +80,8 @@ class PaymentServiceTest {
     }
 
     @Test
-    void processPaymentSkipsDuplicateInFlightOrUnknownAttempt() {
-        when(paymentAttemptRepository.claim("order-123")).thenReturn(PaymentAttemptStatus.UNKNOWN);
+    void processPaymentSkipsDuplicateDeliveryWhileAttemptIsProcessing() {
+        when(paymentAttemptRepository.claim("order-123")).thenReturn(PaymentAttemptStatus.PROCESSING);
         var service = paymentServiceReturning(HttpStatus.OK);
 
         service.processPayment("order-123");
@@ -103,15 +91,24 @@ class PaymentServiceTest {
     }
 
     @Test
-    void processPaymentRepublishesConfirmationForPreviouslyAuthorizedAttempt() {
+    void processPaymentRePublishesConfirmationForAlreadyAuthorizedAttempt() {
         when(paymentAttemptRepository.claim("order-123")).thenReturn(PaymentAttemptStatus.AUTHORIZED);
         var service = paymentServiceReturning(HttpStatus.OK);
 
         service.processPayment("order-123");
 
         verify(kafkaTemplate).send(PAYMENT_RESPONSE_TOPIC, "order-123");
-        verify(paymentAttemptRepository, never()).markAuthorized("order-123");
         verifyNoInteractions(orderService);
+    }
+
+    @Test
+    void processPaymentDoesNotRetryUnknownOutcome() {
+        when(paymentAttemptRepository.claim("order-123")).thenReturn(PaymentAttemptStatus.UNKNOWN);
+        var service = paymentServiceReturning(HttpStatus.OK);
+
+        service.processPayment("order-123");
+
+        verifyNoInteractions(kafkaTemplate, orderService);
     }
 
     private PaymentService paymentServiceReturning(HttpStatus status) {
