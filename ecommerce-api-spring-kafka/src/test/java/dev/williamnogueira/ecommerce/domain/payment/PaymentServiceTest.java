@@ -18,55 +18,75 @@ class PaymentServiceTest {
 
     private KafkaTemplate<String, String> kafkaTemplate;
     private OrderService orderService;
+    private PaymentAttemptRepository paymentAttemptRepository;
 
     @BeforeEach
     @SuppressWarnings("unchecked")
     void setUp() {
         kafkaTemplate = mock(KafkaTemplate.class);
         orderService = mock(OrderService.class);
+        paymentAttemptRepository = mock(PaymentAttemptRepository.class);
+        when(paymentAttemptRepository.claim(anyString())).thenReturn(true);
     }
 
     @Test
-    void processPaymentPublishesResponseWhenPaymentIsAuthorized() {
+    void processPaymentPublishesResponseAndPersistsAuthorization() {
         var service = paymentServiceReturning(HttpStatus.OK);
 
         service.processPayment("order-123");
 
+        verify(paymentAttemptRepository).claim("order-123");
+        verify(paymentAttemptRepository).markAuthorized("order-123");
         verify(kafkaTemplate).send(PAYMENT_RESPONSE_TOPIC, "order-123");
         verifyNoInteractions(orderService);
     }
 
     @Test
-    void processPaymentMarksOrderFailedWhenPaymentIsDeclined() {
+    void processPaymentMarksAttemptAndOrderDeclinedForClientError() {
         var service = paymentServiceReturning(HttpStatus.BAD_REQUEST);
 
         service.processPayment("order-123");
 
+        verify(paymentAttemptRepository).markDeclined("order-123");
         verify(orderService).updateStatus("order-123", OrderStatusEnum.FAILED);
         verifyNoInteractions(kafkaTemplate);
     }
 
     @Test
-    void processPaymentPropagatesServerErrorsForKafkaRetry() {
+    void processPaymentMarksOutcomeUnknownAndPropagatesServerErrors() {
         var service = paymentServiceReturning(HttpStatus.INTERNAL_SERVER_ERROR);
 
         assertThatThrownBy(() -> service.processPayment("order-123"))
                 .isInstanceOf(org.springframework.web.reactive.function.client.WebClientResponseException.class);
 
+        verify(paymentAttemptRepository).markUnknown("order-123");
         verifyNoInteractions(kafkaTemplate, orderService);
     }
 
     @Test
-    void processPaymentPropagatesUnexpectedTransportFailures() {
+    void processPaymentMarksOutcomeUnknownAndPropagatesTransportFailures() {
         WebClient.Builder builder = WebClient.builder()
                 .baseUrl("http://payment.test")
                 .exchangeFunction(request -> Mono.error(new IllegalStateException("connection reset")));
-        var service = new PaymentService("http://payment.test", builder, kafkaTemplate, orderService);
+        var service = new PaymentService("http://payment.test", builder, kafkaTemplate,
+                orderService, paymentAttemptRepository);
 
         assertThatThrownBy(() -> service.processPayment("order-123"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("connection reset");
 
+        verify(paymentAttemptRepository).markUnknown("order-123");
+        verifyNoInteractions(kafkaTemplate, orderService);
+    }
+
+    @Test
+    void processPaymentSkipsDuplicateKafkaDelivery() {
+        when(paymentAttemptRepository.claim("order-123")).thenReturn(false);
+        var service = paymentServiceReturning(HttpStatus.OK);
+
+        service.processPayment("order-123");
+
+        verify(paymentAttemptRepository).claim("order-123");
         verifyNoInteractions(kafkaTemplate, orderService);
     }
 
@@ -76,6 +96,7 @@ class PaymentServiceTest {
                 .exchangeFunction(request -> Mono.just(
                         ClientResponse.create(status).body("payment response").build()
                 ));
-        return new PaymentService("http://payment.test", builder, kafkaTemplate, orderService);
+        return new PaymentService("http://payment.test", builder, kafkaTemplate,
+                orderService, paymentAttemptRepository);
     }
 }
