@@ -26,7 +26,7 @@ class PaymentServiceTest {
         kafkaTemplate = mock(KafkaTemplate.class);
         orderService = mock(OrderService.class);
         paymentAttemptRepository = mock(PaymentAttemptRepository.class);
-        when(paymentAttemptRepository.claim(anyString())).thenReturn(PaymentAttemptStatus.PROCESSING);
+        when(paymentAttemptRepository.claim(anyString())).thenReturn(PaymentAttemptStatus.CLAIMED);
     }
 
     @Test
