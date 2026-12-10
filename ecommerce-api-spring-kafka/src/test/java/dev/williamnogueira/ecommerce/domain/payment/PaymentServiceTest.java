@@ -5,39 +5,33 @@ import dev.williamnogueira.ecommerce.domain.order.OrderStatusEnum;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
-import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.web.reactive.function.client.ClientResponse;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 
-import static dev.williamnogueira.ecommerce.infrastructure.constants.KafkaConstants.PAYMENT_RESPONSE_TOPIC;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 class PaymentServiceTest {
 
-    private KafkaTemplate<String, String> kafkaTemplate;
     private OrderService orderService;
     private PaymentAttemptRepository paymentAttemptRepository;
 
     @BeforeEach
-    @SuppressWarnings("unchecked")
     void setUp() {
-        kafkaTemplate = mock(KafkaTemplate.class);
         orderService = mock(OrderService.class);
         paymentAttemptRepository = mock(PaymentAttemptRepository.class);
         when(paymentAttemptRepository.claim(anyString())).thenReturn(PaymentAttemptStatus.CLAIMED);
     }
 
     @Test
-    void processPaymentPersistsAuthorizationAndPublishesResponse() {
+    void processPaymentPersistsAuthorizationAndQueuesConfirmation() {
         var service = paymentServiceReturning(HttpStatus.OK);
 
         service.processPayment("order-123");
 
         verify(paymentAttemptRepository).claim("order-123");
-        verify(paymentAttemptRepository).markAuthorized("order-123");
-        verify(kafkaTemplate).send(PAYMENT_RESPONSE_TOPIC, "order-123");
+        verify(paymentAttemptRepository).markAuthorizedAndEnqueueConfirmation("order-123");
         verifyNoInteractions(orderService);
     }
 
@@ -49,7 +43,6 @@ class PaymentServiceTest {
 
         verify(paymentAttemptRepository).markDeclined("order-123");
         verify(orderService).updateStatus("order-123", OrderStatusEnum.FAILED);
-        verifyNoInteractions(kafkaTemplate);
     }
 
     @Test
@@ -60,7 +53,7 @@ class PaymentServiceTest {
                 .isInstanceOf(org.springframework.web.reactive.function.client.WebClientResponseException.class);
 
         verify(paymentAttemptRepository).markUnknown("order-123");
-        verifyNoInteractions(kafkaTemplate, orderService);
+        verifyNoInteractions(orderService);
     }
 
     @Test
@@ -68,7 +61,7 @@ class PaymentServiceTest {
         WebClient.Builder builder = WebClient.builder()
                 .baseUrl("http://payment.test")
                 .exchangeFunction(request -> Mono.error(new IllegalStateException("connection reset")));
-        var service = new PaymentService("http://payment.test", builder, kafkaTemplate,
+        var service = new PaymentService("http://payment.test", builder,
                 orderService, paymentAttemptRepository);
 
         assertThatThrownBy(() -> service.processPayment("order-123"))
@@ -76,7 +69,7 @@ class PaymentServiceTest {
                 .hasMessage("connection reset");
 
         verify(paymentAttemptRepository).markUnknown("order-123");
-        verifyNoInteractions(kafkaTemplate, orderService);
+        verifyNoInteractions(orderService);
     }
 
     @Test
@@ -87,17 +80,18 @@ class PaymentServiceTest {
         service.processPayment("order-123");
 
         verify(paymentAttemptRepository).claim("order-123");
-        verifyNoInteractions(kafkaTemplate, orderService);
+        verify(paymentAttemptRepository, never()).markAuthorizedAndEnqueueConfirmation(anyString());
+        verifyNoInteractions(orderService);
     }
 
     @Test
-    void processPaymentRePublishesConfirmationForAlreadyAuthorizedAttempt() {
+    void processPaymentDoesNotCallProviderAgainForAlreadyAuthorizedAttempt() {
         when(paymentAttemptRepository.claim("order-123")).thenReturn(PaymentAttemptStatus.AUTHORIZED);
         var service = paymentServiceReturning(HttpStatus.OK);
 
         service.processPayment("order-123");
 
-        verify(kafkaTemplate).send(PAYMENT_RESPONSE_TOPIC, "order-123");
+        verify(paymentAttemptRepository).claim("order-123");
         verifyNoInteractions(orderService);
     }
 
@@ -108,7 +102,7 @@ class PaymentServiceTest {
 
         service.processPayment("order-123");
 
-        verifyNoInteractions(kafkaTemplate, orderService);
+        verifyNoInteractions(orderService);
     }
 
     private PaymentService paymentServiceReturning(HttpStatus status) {
@@ -117,7 +111,7 @@ class PaymentServiceTest {
                 .exchangeFunction(request -> Mono.just(
                         ClientResponse.create(status).body("payment response").build()
                 ));
-        return new PaymentService("http://payment.test", builder, kafkaTemplate,
+        return new PaymentService("http://payment.test", builder,
                 orderService, paymentAttemptRepository);
     }
 }
