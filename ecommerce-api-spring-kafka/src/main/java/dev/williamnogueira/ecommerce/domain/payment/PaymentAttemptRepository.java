@@ -3,6 +3,7 @@ package dev.williamnogueira.ecommerce.domain.payment;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 @RequiredArgsConstructor
@@ -40,8 +41,18 @@ public class PaymentAttemptRepository {
                 PaymentAttemptStatus.valueOf(resultSet.getString("status")), orderId);
     }
 
-    public void markAuthorized(String orderId) {
+    /**
+     * The authorization state and its confirmation event are committed together.
+     * The unique outbox key prevents duplicate confirmation records.
+     */
+    @Transactional
+    public void markAuthorizedAndEnqueueConfirmation(String orderId) {
         updateStatus(orderId, PaymentAttemptStatus.AUTHORIZED);
+        jdbcTemplate.update("""
+                INSERT INTO payment_outbox (order_id, event_type, created_at)
+                VALUES (CAST(? AS UUID), 'PAYMENT_AUTHORIZED', NOW())
+                ON CONFLICT (order_id, event_type) DO NOTHING
+                """, orderId);
     }
 
     public void markDeclined(String orderId) {
