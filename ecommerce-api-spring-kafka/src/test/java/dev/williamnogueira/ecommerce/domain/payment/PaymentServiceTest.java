@@ -42,6 +42,18 @@ class PaymentServiceTest {
     }
 
     @Test
+    void processPaymentRepublishesConfirmationForPreviouslyAuthorizedAttempt() {
+        when(paymentAttemptRepository.claim("order-123")).thenReturn(false);
+        when(paymentAttemptRepository.findStatus("order-123")).thenReturn(PaymentAttemptStatus.AUTHORIZED);
+        var service = paymentServiceReturning(HttpStatus.OK);
+
+        service.processPayment("order-123");
+
+        verify(kafkaTemplate).send(PAYMENT_RESPONSE_TOPIC, "order-123");
+        verifyNoInteractions(orderService);
+    }
+
+    @Test
     void processPaymentMarksAttemptAndOrderDeclinedForClientError() {
         var service = paymentServiceReturning(HttpStatus.BAD_REQUEST);
 
