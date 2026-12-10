@@ -42,8 +42,16 @@ public class PaymentService {
     public void processPayment(String orderId) {
         log.info("Received payment processing event for Order ID: [{}]", orderId);
 
-        if (!paymentAttemptRepository.claim(orderId)) {
-            log.info("Skipping duplicate payment event for Order ID: [{}]; an attempt already exists.", orderId);
+        var attemptStatus = paymentAttemptRepository.claim(orderId);
+        if (attemptStatus == PaymentAttemptStatus.AUTHORIZED) {
+            // Payment already succeeded; retry only the confirmation event, never the charge.
+            log.info("Payment already authorized for Order ID: [{}]. Re-publishing confirmation.", orderId);
+            kafkaTemplate.send(PAYMENT_RESPONSE_TOPIC, orderId);
+            return;
+        }
+        if (attemptStatus != PaymentAttemptStatus.PROCESSING) {
+            log.warn("Skipping payment event for Order ID: [{}] with attempt status [{}]. Manual reconciliation may be required.",
+                    orderId, attemptStatus);
             return;
         }
 
@@ -64,12 +72,12 @@ public class PaymentService {
                 return;
             }
 
-            // A server error may be returned after the remote system has performed the operation.
+            // A 5xx response may occur after the provider has processed the request.
             paymentAttemptRepository.markUnknown(orderId);
             log.error("Payment outcome is unknown after server error for Order ID: [{}]", orderId, e);
             throw e;
         } catch (RuntimeException e) {
-            // A timeout or connection reset does not prove the remote operation was not performed.
+            // A timeout/reset does not prove that the provider did not process the request.
             paymentAttemptRepository.markUnknown(orderId);
             log.error("Payment outcome is unknown after transport failure for Order ID: [{}]", orderId, e);
             throw e;
