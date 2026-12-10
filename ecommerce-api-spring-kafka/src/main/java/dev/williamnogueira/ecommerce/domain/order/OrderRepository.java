@@ -16,7 +16,7 @@ interface OrderRepository extends JpaRepository<OrderEntity, UUID> {
 
     @Modifying
     @Query("""
-            UPDATE OrderEntity o
+            UPDATE Order o
             SET o.status = :newStatus
             WHERE o.id = :id AND o.status = :expectedStatus
             """)
