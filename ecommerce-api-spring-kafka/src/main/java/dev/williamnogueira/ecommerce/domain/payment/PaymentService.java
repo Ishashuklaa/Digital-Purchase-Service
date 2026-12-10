@@ -64,12 +64,12 @@ public class PaymentService {
                 return;
             }
 
-            // A 5xx response may occur after the provider has processed the request.
+            // A server error may be returned after the remote system has performed the operation.
             paymentAttemptRepository.markUnknown(orderId);
             log.error("Payment outcome is unknown after server error for Order ID: [{}]", orderId, e);
             throw e;
         } catch (RuntimeException e) {
-            // A timeout/reset does not prove that the provider did not process the request.
+            // A timeout or connection reset does not prove the remote operation was not performed.
             paymentAttemptRepository.markUnknown(orderId);
             log.error("Payment outcome is unknown after transport failure for Order ID: [{}]", orderId, e);
             throw e;
