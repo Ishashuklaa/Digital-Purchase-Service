@@ -30,7 +30,7 @@ class PaymentServiceTest {
     }
 
     @Test
-    void processPaymentPublishesResponseAndPersistsAuthorization() {
+    void processPaymentPersistsAuthorizationAndPublishesResponse() {
         var service = paymentServiceReturning(HttpStatus.OK);
 
         service.processPayment("order-123");
