@@ -105,18 +105,21 @@ public class OrderService {
      */
     @Transactional
     public void markPaidIfPending(String id) {
-        var order = getEntity(UUID.fromString(id));
-        if (order.getStatus() == OrderStatusEnum.PAID) {
+        var orderId = UUID.fromString(id);
+        int updated = orderRepository.transitionStatus(
+                orderId, OrderStatusEnum.PENDING, OrderStatusEnum.PAID);
+        if (updated == 1) {
+            log.info("Marked order [{}] as PAID.", id);
+            return;
+        }
+
+        var currentOrder = getEntity(orderId);
+        if (currentOrder.getStatus() == OrderStatusEnum.PAID) {
             log.info("Ignoring duplicate payment confirmation for already-paid order [{}].", id);
-            return;
-        }
-        if (order.getStatus() != OrderStatusEnum.PENDING) {
+        } else {
             log.warn("Ignoring payment confirmation for order [{}] in state [{}].",
-                    id, order.getStatus());
-            return;
+                    id, currentOrder.getStatus());
         }
-        order.setStatus(OrderStatusEnum.PAID);
-        orderRepository.save(order);
     }
 
     @Transactional
