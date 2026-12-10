@@ -59,6 +59,9 @@ class PaymentOutboxIntegrationTest {
     private PaymentAttemptRepository paymentAttemptRepository;
 
     @Autowired
+    private PaymentOutboxRepository paymentOutboxRepository;
+
+    @Autowired
     private PaymentOutboxPublisher paymentOutboxPublisher;
 
     @Autowired
@@ -90,13 +93,16 @@ class PaymentOutboxIntegrationTest {
 
         try (KafkaConsumer<String, String> consumer = new KafkaConsumer<>(consumerProperties)) {
             consumer.subscribe(List.of(PAYMENT_RESPONSE_TOPIC));
-            consumer.poll(Duration.ofSeconds(1)); // Establish the subscription before publishing.
+            consumer.poll(Duration.ofSeconds(1));
 
             paymentOutboxPublisher.publishPendingEvents();
 
             var records = consumer.poll(Duration.ofSeconds(10));
             assertThat(records.records(PAYMENT_RESPONSE_TOPIC))
                     .extracting(record -> record.value())
+                    .contains(orderId);
+            assertThat(records.records(PAYMENT_RESPONSE_TOPIC))
+                    .extracting(record -> record.key())
                     .contains(orderId);
         }
 
@@ -105,6 +111,29 @@ class PaymentOutboxIntegrationTest {
                 WHERE order_id = CAST(? AS UUID) AND published_at IS NOT NULL
                 """, Integer.class, orderId);
         assertThat(publishedCount).isEqualTo(1);
+    }
+
+    @Test
+    void leasesPendingEventsSoConcurrentPublishersCannotClaimTheSameRow() {
+        String orderId = UUID.randomUUID().toString();
+        paymentAttemptRepository.claim(orderId);
+        paymentAttemptRepository.markAuthorizedAndEnqueueConfirmation(orderId);
+
+        UUID firstWorker = UUID.randomUUID();
+        UUID secondWorker = UUID.randomUUID();
+
+        var firstClaim = paymentOutboxRepository.claimPending(10, firstWorker, 120);
+        var secondClaim = paymentOutboxRepository.claimPending(10, secondWorker, 120);
+
+        assertThat(firstClaim).hasSize(1);
+        assertThat(secondClaim).isEmpty();
+        assertThat(firstClaim.get(0).claimToken()).isEqualTo(firstWorker);
+
+        paymentOutboxRepository.releaseClaim(firstClaim.get(0).id(), firstWorker);
+        var retryClaim = paymentOutboxRepository.claimPending(10, secondWorker, 120);
+
+        assertThat(retryClaim).hasSize(1);
+        assertThat(retryClaim.get(0).claimToken()).isEqualTo(secondWorker);
     }
 
     private int countOutboxEvents(String orderId) {

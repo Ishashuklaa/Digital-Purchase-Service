@@ -1,7 +1,5 @@
 package dev.williamnogueira.ecommerce.domain.payment;
 
-import dev.williamnogueira.ecommerce.domain.order.OrderService;
-import dev.williamnogueira.ecommerce.domain.order.OrderStatusEnum;
 import dev.williamnogueira.ecommerce.domain.payment.dto.PaymentRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -19,17 +17,14 @@ import static dev.williamnogueira.ecommerce.infrastructure.constants.KafkaConsta
 public class PaymentService {
 
     private final WebClient webClient;
-    private final OrderService orderService;
     private final PaymentAttemptRepository paymentAttemptRepository;
 
     public PaymentService(
             @Value("${payment.api.url}") String paymentApiUrl,
             WebClient.Builder webClientBuilder,
-            OrderService orderService,
             PaymentAttemptRepository paymentAttemptRepository
     ) {
         this.webClient = webClientBuilder.baseUrl(paymentApiUrl).build();
-        this.orderService = orderService;
         this.paymentAttemptRepository = paymentAttemptRepository;
     }
 
@@ -39,7 +34,6 @@ public class PaymentService {
 
         var attemptStatus = paymentAttemptRepository.claim(orderId);
         if (attemptStatus == PaymentAttemptStatus.AUTHORIZED) {
-            // The durable outbox owns delivery of the internal confirmation.
             log.info("Payment already authorized for Order ID: [{}]; no provider call is needed.", orderId);
             return;
         }
@@ -61,8 +55,8 @@ public class PaymentService {
         } catch (WebClientResponseException e) {
             if (e.getStatusCode().is4xxClientError()) {
                 log.warn("Payment declined for Order ID: [{}]. Reason: {}", orderId, e.getMessage());
-                paymentAttemptRepository.markDeclined(orderId);
-                orderService.updateStatus(orderId, OrderStatusEnum.FAILED);
+                // Both database changes commit or roll back together.
+                paymentAttemptRepository.markDeclinedAndFailOrder(orderId);
                 return;
             }
 
@@ -75,7 +69,6 @@ public class PaymentService {
             throw e;
         }
 
-        // Payment state and confirmation outbox record commit in one DB transaction.
         paymentAttemptRepository.markAuthorizedAndEnqueueConfirmation(orderId);
         log.info("Payment authorized and confirmation queued for Order ID: [{}].", orderId);
     }

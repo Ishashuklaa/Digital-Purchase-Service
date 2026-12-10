@@ -1,7 +1,5 @@
 package dev.williamnogueira.ecommerce.domain.payment;
 
-import dev.williamnogueira.ecommerce.domain.order.OrderService;
-import dev.williamnogueira.ecommerce.domain.order.OrderStatusEnum;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -14,12 +12,10 @@ import static org.mockito.Mockito.*;
 
 class PaymentServiceTest {
 
-    private OrderService orderService;
     private PaymentAttemptRepository paymentAttemptRepository;
 
     @BeforeEach
     void setUp() {
-        orderService = mock(OrderService.class);
         paymentAttemptRepository = mock(PaymentAttemptRepository.class);
         when(paymentAttemptRepository.claim(anyString())).thenReturn(PaymentAttemptStatus.CLAIMED);
     }
@@ -32,17 +28,16 @@ class PaymentServiceTest {
 
         verify(paymentAttemptRepository).claim("order-123");
         verify(paymentAttemptRepository).markAuthorizedAndEnqueueConfirmation("order-123");
-        verifyNoInteractions(orderService);
     }
 
     @Test
-    void processPaymentMarksAttemptAndOrderDeclinedForClientError() {
+    void processPaymentAtomicallyMarksAttemptDeclinedAndOrderFailedForClientError() {
         var service = paymentServiceReturning(HttpStatus.BAD_REQUEST);
 
         service.processPayment("order-123");
 
-        verify(paymentAttemptRepository).markDeclined("order-123");
-        verify(orderService).updateStatus("order-123", OrderStatusEnum.FAILED);
+        verify(paymentAttemptRepository).markDeclinedAndFailOrder("order-123");
+        verify(paymentAttemptRepository, never()).markUnknown("order-123");
     }
 
     @Test
@@ -53,7 +48,6 @@ class PaymentServiceTest {
                 .isInstanceOf(org.springframework.web.reactive.function.client.WebClientResponseException.class);
 
         verify(paymentAttemptRepository).markUnknown("order-123");
-        verifyNoInteractions(orderService);
     }
 
     @Test
@@ -61,15 +55,13 @@ class PaymentServiceTest {
         WebClient.Builder builder = WebClient.builder()
                 .baseUrl("http://payment.test")
                 .exchangeFunction(request -> Mono.error(new IllegalStateException("connection reset")));
-        var service = new PaymentService("http://payment.test", builder,
-                orderService, paymentAttemptRepository);
+        var service = new PaymentService("http://payment.test", builder, paymentAttemptRepository);
 
         assertThatThrownBy(() -> service.processPayment("order-123"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("connection reset");
 
         verify(paymentAttemptRepository).markUnknown("order-123");
-        verifyNoInteractions(orderService);
     }
 
     @Test
@@ -81,7 +73,6 @@ class PaymentServiceTest {
 
         verify(paymentAttemptRepository).claim("order-123");
         verify(paymentAttemptRepository, never()).markAuthorizedAndEnqueueConfirmation(anyString());
-        verifyNoInteractions(orderService);
     }
 
     @Test
@@ -92,7 +83,7 @@ class PaymentServiceTest {
         service.processPayment("order-123");
 
         verify(paymentAttemptRepository).claim("order-123");
-        verifyNoInteractions(orderService);
+        verify(paymentAttemptRepository, never()).markAuthorizedAndEnqueueConfirmation(anyString());
     }
 
     @Test
@@ -102,7 +93,7 @@ class PaymentServiceTest {
 
         service.processPayment("order-123");
 
-        verifyNoInteractions(orderService);
+        verify(paymentAttemptRepository, never()).markUnknown(anyString());
     }
 
     private PaymentService paymentServiceReturning(HttpStatus status) {
@@ -111,7 +102,6 @@ class PaymentServiceTest {
                 .exchangeFunction(request -> Mono.just(
                         ClientResponse.create(status).body("payment response").build()
                 ));
-        return new PaymentService("http://payment.test", builder,
-                orderService, paymentAttemptRepository);
+        return new PaymentService("http://payment.test", builder, paymentAttemptRepository);
     }
 }

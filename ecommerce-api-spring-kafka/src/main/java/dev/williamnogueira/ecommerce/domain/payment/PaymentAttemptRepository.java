@@ -14,8 +14,6 @@ public class PaymentAttemptRepository {
     /**
      * Claims an order once. The database primary key makes the claim atomic
      * across concurrent Kafka deliveries and application instances.
-     * Existing states are returned so an authorized payment can re-publish
-     * its confirmation if the previous Kafka send failed.
      */
     public PaymentAttemptStatus claim(String orderId) {
         int inserted = jdbcTemplate.update("""
@@ -55,8 +53,24 @@ public class PaymentAttemptRepository {
                 """, orderId);
     }
 
-    public void markDeclined(String orderId) {
+    /**
+     * A decline is definitive only after the provider has returned a client error.
+     * Keep the attempt and order state in one transaction so redelivery cannot
+     * observe a declined attempt while the order remains pending.
+     */
+    @Transactional
+    public void markDeclinedAndFailOrder(String orderId) {
         updateStatus(orderId, PaymentAttemptStatus.DECLINED);
+
+        int updatedOrders = jdbcTemplate.update("""
+                UPDATE order_table
+                SET status = 'FAILED'
+                WHERE id = CAST(? AS UUID) AND status = 'PENDING'
+                """, orderId);
+        if (updatedOrders != 1) {
+            throw new IllegalStateException(
+                    "Expected a pending order when declining payment for order " + orderId);
+        }
     }
 
     public void markUnknown(String orderId) {
