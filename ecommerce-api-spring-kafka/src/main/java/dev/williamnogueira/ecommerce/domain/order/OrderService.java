@@ -99,6 +99,26 @@ public class OrderService {
         }
     }
 
+    /**
+     * Applies a payment confirmation only while the order is still pending.
+     * Duplicate confirmations are harmless and cannot overwrite later states.
+     */
+    @Transactional
+    public void markPaidIfPending(String id) {
+        var order = getEntity(UUID.fromString(id));
+        if (order.getStatus() == OrderStatusEnum.PAID) {
+            log.info("Ignoring duplicate payment confirmation for already-paid order [{}].", id);
+            return;
+        }
+        if (order.getStatus() != OrderStatusEnum.PENDING) {
+            log.warn("Ignoring payment confirmation for order [{}] in state [{}].",
+                    id, order.getStatus());
+            return;
+        }
+        order.setStatus(OrderStatusEnum.PAID);
+        orderRepository.save(order);
+    }
+
     @Transactional
     public void updateStatus(String id, OrderStatusEnum status) {
         log.info("Updating status for Order [{}] to [{}]", id, status);
