@@ -23,24 +23,31 @@ public class PaymentService {
     private final KafkaTemplate<String, String> kafkaTemplate;
     private final WebClient webClient;
     private final OrderService orderService;
+    private final PaymentAttemptRepository paymentAttemptRepository;
 
     public PaymentService(
             @Value("${payment.api.url}") String paymentApiUrl,
             WebClient.Builder webClientBuilder,
             KafkaTemplate<String, String> kafkaTemplate,
-            OrderService orderService
+            OrderService orderService,
+            PaymentAttemptRepository paymentAttemptRepository
     ) {
         this.kafkaTemplate = kafkaTemplate;
         this.webClient = webClientBuilder.baseUrl(paymentApiUrl).build();
         this.orderService = orderService;
+        this.paymentAttemptRepository = paymentAttemptRepository;
     }
 
     @KafkaListener(topics = PAYMENT_TOPIC, groupId = GROUP_ID)
     public void processPayment(String orderId) {
         log.info("Received payment processing event for Order ID: [{}]", orderId);
 
-        var body = new PaymentRequest(orderId);
+        if (!paymentAttemptRepository.claim(orderId)) {
+            log.info("Skipping duplicate payment event for Order ID: [{}]; an attempt already exists.", orderId);
+            return;
+        }
 
+        var body = new PaymentRequest(orderId);
         try {
             webClient.post()
                     .uri("/")
@@ -49,21 +56,27 @@ public class PaymentService {
                     .retrieve()
                     .bodyToMono(String.class)
                     .block();
-
-            log.info("Payment authorized successfully for Order ID: [{}]. Notifying system.", orderId);
-            kafkaTemplate.send(PAYMENT_RESPONSE_TOPIC, orderId);
-
         } catch (WebClientResponseException e) {
             if (e.getStatusCode().is4xxClientError()) {
                 log.warn("Payment declined for Order ID: [{}]. Reason: {}", orderId, e.getMessage());
+                paymentAttemptRepository.markDeclined(orderId);
                 orderService.updateStatus(orderId, OrderStatusEnum.FAILED);
-            } else {
-                log.error("Payment API returned server error (5xx) for Order ID: [{}]", orderId);
-                throw e;
+                return;
             }
-        } catch (Exception e) {
-            log.error("Critical failure contacting Payment API for Order ID: [{}]", orderId, e);
+
+            // A 5xx response may occur after the provider has processed the request.
+            paymentAttemptRepository.markUnknown(orderId);
+            log.error("Payment outcome is unknown after server error for Order ID: [{}]", orderId, e);
+            throw e;
+        } catch (RuntimeException e) {
+            // A timeout/reset does not prove that the provider did not process the request.
+            paymentAttemptRepository.markUnknown(orderId);
+            log.error("Payment outcome is unknown after transport failure for Order ID: [{}]", orderId, e);
             throw e;
         }
+
+        paymentAttemptRepository.markAuthorized(orderId);
+        log.info("Payment authorized for Order ID: [{}]. Publishing confirmation.", orderId);
+        kafkaTemplate.send(PAYMENT_RESPONSE_TOPIC, orderId);
     }
 }
