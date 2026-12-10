@@ -4,5 +4,5 @@ public enum PaymentAttemptStatus {
     PROCESSING,
     AUTHORIZED,
     DECLINED,
-    RETRYABLE
+    UNKNOWN
 }
