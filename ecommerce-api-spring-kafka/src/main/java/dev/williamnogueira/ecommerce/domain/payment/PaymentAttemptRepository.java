@@ -11,34 +11,15 @@ public class PaymentAttemptRepository {
     private final JdbcTemplate jdbcTemplate;
 
     /**
-     * Atomically claims a new or retryable payment attempt.
-     * A unique order_id prevents concurrent Kafka deliveries from both claiming it.
+     * Claims an order once. The database primary key makes the claim atomic
+     * across concurrent Kafka deliveries and application instances.
      */
-    public PaymentAttemptStatus claim(String orderId) {
-        int inserted = jdbcTemplate.update("""
+    public boolean claim(String orderId) {
+        return jdbcTemplate.update("""
                 INSERT INTO payment_attempts (order_id, status, updated_at)
                 VALUES (CAST(? AS UUID), 'PROCESSING', NOW())
                 ON CONFLICT (order_id) DO NOTHING
-                """, orderId);
-
-        if (inserted == 1) {
-            return PaymentAttemptStatus.PROCESSING;
-        }
-
-        int reclaimed = jdbcTemplate.update("""
-                UPDATE payment_attempts
-                SET status = 'PROCESSING', updated_at = NOW()
-                WHERE order_id = CAST(? AS UUID) AND status = 'RETRYABLE'
-                """, orderId);
-
-        if (reclaimed == 1) {
-            return PaymentAttemptStatus.PROCESSING;
-        }
-
-        return jdbcTemplate.queryForObject("""
-                SELECT status FROM payment_attempts WHERE order_id = CAST(? AS UUID)
-                """, (resultSet, rowNum) ->
-                PaymentAttemptStatus.valueOf(resultSet.getString("status")), orderId);
+                """, orderId) == 1;
     }
 
     public void markAuthorized(String orderId) {
@@ -49,8 +30,8 @@ public class PaymentAttemptRepository {
         updateStatus(orderId, PaymentAttemptStatus.DECLINED);
     }
 
-    public void markRetryable(String orderId) {
-        updateStatus(orderId, PaymentAttemptStatus.RETRYABLE);
+    public void markUnknown(String orderId) {
+        updateStatus(orderId, PaymentAttemptStatus.UNKNOWN);
     }
 
     private void updateStatus(String orderId, PaymentAttemptStatus status) {
