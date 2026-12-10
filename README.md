@@ -2,7 +2,6 @@
 
 A Java 17 / Spring Boot e-commerce backend used as a learning and engineering-extension project, with a focus on **payment reliability and asynchronous event delivery**.
 
-> **Project provenance:** This repository is an adaptation of [William-Nogueira/ecommerce-api-spring-kafka](https://github.com/William-Nogueira/ecommerce-api-spring-kafka). The upstream application, architecture, and inherited features are not claimed as original work. This repository retains the upstream MIT license and copyright notice. The engineering improvements listed below describe changes made in this repository; see the commit history for their implementation.
 
 ## Engineering improvements
 
