@@ -33,6 +33,13 @@ public class PaymentAttemptRepository {
                 PaymentAttemptStatus.valueOf(resultSet.getString("status")), orderId);
     }
 
+    public PaymentAttemptStatus findStatus(String orderId) {
+        return jdbcTemplate.queryForObject("""
+                SELECT status FROM payment_attempts WHERE order_id = CAST(? AS UUID)
+                """, (resultSet, rowNum) ->
+                PaymentAttemptStatus.valueOf(resultSet.getString("status")), orderId);
+    }
+
     public void markAuthorized(String orderId) {
         updateStatus(orderId, PaymentAttemptStatus.AUTHORIZED);
     }
