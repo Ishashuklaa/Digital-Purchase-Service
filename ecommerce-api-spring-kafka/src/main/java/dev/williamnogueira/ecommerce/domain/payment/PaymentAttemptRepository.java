@@ -13,13 +13,24 @@ public class PaymentAttemptRepository {
     /**
      * Claims an order once. The database primary key makes the claim atomic
      * across concurrent Kafka deliveries and application instances.
+     * Existing states are returned so an authorized payment can re-publish
+     * its confirmation if the previous Kafka send failed.
      */
-    public boolean claim(String orderId) {
-        return jdbcTemplate.update("""
+    public PaymentAttemptStatus claim(String orderId) {
+        int inserted = jdbcTemplate.update("""
                 INSERT INTO payment_attempts (order_id, status, updated_at)
                 VALUES (CAST(? AS UUID), 'PROCESSING', NOW())
                 ON CONFLICT (order_id) DO NOTHING
-                """, orderId) == 1;
+                """, orderId);
+
+        if (inserted == 1) {
+            return PaymentAttemptStatus.PROCESSING;
+        }
+
+        return jdbcTemplate.queryForObject("""
+                SELECT status FROM payment_attempts WHERE order_id = CAST(? AS UUID)
+                """, (resultSet, rowNum) ->
+                PaymentAttemptStatus.valueOf(resultSet.getString("status")), orderId);
     }
 
     public void markAuthorized(String orderId) {
