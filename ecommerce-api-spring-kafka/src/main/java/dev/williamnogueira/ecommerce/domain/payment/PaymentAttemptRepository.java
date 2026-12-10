@@ -24,7 +24,7 @@ public class PaymentAttemptRepository {
                 """, orderId);
 
         if (inserted == 1) {
-            return PaymentAttemptStatus.PROCESSING;
+            return PaymentAttemptStatus.CLAIMED;
         }
 
         return jdbcTemplate.queryForObject("""
