@@ -13,14 +13,12 @@ import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 
 import static dev.williamnogueira.ecommerce.infrastructure.constants.KafkaConstants.GROUP_ID;
-import static dev.williamnogueira.ecommerce.infrastructure.constants.KafkaConstants.PAYMENT_RESPONSE_TOPIC;
 import static dev.williamnogueira.ecommerce.infrastructure.constants.KafkaConstants.PAYMENT_TOPIC;
 
 @Service
 @Slf4j
 public class PaymentService {
 
-    private final KafkaTemplate<String, String> kafkaTemplate;
     private final WebClient webClient;
     private final OrderService orderService;
     private final PaymentAttemptRepository paymentAttemptRepository;
@@ -32,7 +30,6 @@ public class PaymentService {
             OrderService orderService,
             PaymentAttemptRepository paymentAttemptRepository
     ) {
-        this.kafkaTemplate = kafkaTemplate;
         this.webClient = webClientBuilder.baseUrl(paymentApiUrl).build();
         this.orderService = orderService;
         this.paymentAttemptRepository = paymentAttemptRepository;
@@ -44,8 +41,8 @@ public class PaymentService {
 
         var attemptStatus = paymentAttemptRepository.claim(orderId);
         if (attemptStatus == PaymentAttemptStatus.AUTHORIZED) {
-            // The provider call already succeeded; retry only the internal confirmation.
-            kafkaTemplate.send(PAYMENT_RESPONSE_TOPIC, orderId);
+            // The durable outbox owns delivery of the internal confirmation.
+            log.info("Payment already authorized for Order ID: [{}]; no provider call is needed.", orderId);
             return;
         }
         if (attemptStatus != PaymentAttemptStatus.CLAIMED) {
@@ -71,19 +68,17 @@ public class PaymentService {
                 return;
             }
 
-            // A server error may be returned after the remote system has performed the operation.
             paymentAttemptRepository.markUnknown(orderId);
             log.error("Payment outcome is unknown after server error for Order ID: [{}]", orderId, e);
             throw e;
         } catch (RuntimeException e) {
-            // A timeout or connection reset does not prove the remote operation was not performed.
             paymentAttemptRepository.markUnknown(orderId);
             log.error("Payment outcome is unknown after transport failure for Order ID: [{}]", orderId, e);
             throw e;
         }
 
-        paymentAttemptRepository.markAuthorized(orderId);
-        log.info("Payment authorized for Order ID: [{}]. Publishing confirmation.", orderId);
-        kafkaTemplate.send(PAYMENT_RESPONSE_TOPIC, orderId);
+        // Payment state and confirmation outbox record commit in one DB transaction.
+        paymentAttemptRepository.markAuthorizedAndEnqueueConfirmation(orderId);
+        log.info("Payment authorized and confirmation queued for Order ID: [{}].", orderId);
     }
 }
