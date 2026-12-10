@@ -31,6 +31,8 @@ import static org.assertj.core.api.Assertions.assertThat;
                 "spring.kafka.listener.auto-startup=false",
                 "spring.cache.type=none",
                 "spring.data.redis.repositories.enabled=false",
+                "redis.host=localhost",
+                "redis.port=6379",
                 "payment.outbox.poll-interval-ms=3600000"
         }
 )
