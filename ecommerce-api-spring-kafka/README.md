@@ -1,100 +1,66 @@
-# 🛒 E-commerce API
+# E-commerce API — learning and extension project
 
-![Java](https://img.shields.io/badge/Java-17-orange)
-![Spring Boot](https://img.shields.io/badge/Spring_Boot-3.4-green)
-![Kafka](https://img.shields.io/badge/Apache_Kafka-Event_Streaming-black)
-![Postgres](https://img.shields.io/badge/PostgreSQL-Persistence-blue)
-![Redis](https://img.shields.io/badge/Redis-Caching-red)
-![Docker](https://img.shields.io/badge/Docker-Containerization-blue)
+A Java 17 / Spring Boot backend for an e-commerce domain. The codebase includes REST controllers for customers, products, shopping carts, orders, addresses and payments, with PostgreSQL persistence and integrations/configuration for Kafka and Redis.
 
-A robust, event-driven E-commerce backend built with **Spring Boot 3**, designed to handle high-concurrency scenarios, distributed data consistency, and fault tolerance.
+> **Source attribution:** This repository is derived from the open-source project [William-Nogueira/ecommerce-api-spring-kafka](https://github.com/William-Nogueira/ecommerce-api-spring-kafka). The original implementation and its architecture are not represented here as independently authored work. The upstream MIT license and copyright notice are retained in [LICENSE](LICENSE). Any changes made in this repository should be evaluated from the commit history and described specifically; do not assume every feature listed below was independently implemented by this repository's owner.
 
+## Technology
 
-## 🚀 Project Overview
+- Java 17
+- Spring Boot 3.5.3 (Maven parent in `pom.xml`)
+- Spring Web, Spring Data JPA, Bean Validation and Actuator
+- PostgreSQL and Flyway
+- Apache Kafka / Spring Kafka
+- Redis / Spring Cache
+- MapStruct, Lombok and SpringDoc OpenAPI
+- JUnit / Spring Boot Test dependencies
 
-This project goes beyond standard CRUD operations to address real-world distributed system challenges. It implements a Layered Architecture to manage Products, Customers, Orders, and Payments, leveraging **Kafka** for asynchronous messaging and **Redis** for high-performance caching.
+## Repository layout
 
-### 🌟 Key Architectural Highlights
+The Maven application is in `ecommerce-api-spring-kafka/`.
 
-*   **Clean Architecture & Separation of Concerns**: Enforced strict layer isolation (Controller, Service, Repository) to ensure maintainability and testability. Leveraged **Java Records** for immutable DTOs to prevent domain entity leakage, **MapStruct** for type-safe object mapping, and **Global Exception Handling** for consistent API error responses.
-*   **Idempotency & Fault Tolerance**: Implemented a custom **Idempotency Key** mechanism for the Checkout API. This prevents duplicate charges and order creation if a client retries a request due to network timeouts, caching the JSON response for subsequent calls.
-*   **Performance Optimization**: Strategic use of **Redis** via `@Cacheable` and `@CacheEvict` to reduce database load on high-read endpoints (e.g., Product Catalog).
-*   **Concurrency Control & Inventory Safety**: Solved "Lost Update" race conditions in inventory management using **Pessimistic Locking** within the database transactions, ensuring stock is never oversold during high-traffic spikes.
-*   **Resilient Payment Processing**: Engineered a robust integration with external payment gateways using `WebClient`. Implemented blocking logic to ensure payment confirmation before order finalization, with proper error handling for 4xx (Client) vs 5xx (Server) errors to prevent "poison pill" retry loops in Kafka consumers.
+- `src/main/java` — application code
+- `src/main/resources` — application configuration and database resources
+- `src/test/java` — test source tree
+- `docker-compose.yml` — local application, PostgreSQL, Kafka, Zookeeper and Redis services
+- `Dockerfile` — application container build
 
-## 🔍 Observability & Logging
+## Run locally
 
-This project implements a multi-layered observability strategy to ensure production readiness:
+Requirements: Docker with the Compose plugin.
 
-*   **Spring Actuator**: Exposes operational information about the running application (health checks, metrics, info) to ensure the system is monitorable.
-*   **AOP Controller Logging**: Utilizes **Aspect-Oriented Programming (AOP)** via a custom `LoggingAspect`. This automatically logs entry/exit points and execution time for all Controller methods, providing performance tracing without cluttering business code.
-*   **Structured Business Logging**: Implements detailed `Slf4j` logging with strict level separation:
-    *   `INFO`: High-level business events (e.g., "Order Placed", "Payment Confirmed").
-    *   `WARN`: Business logic rejections (e.g., "Insufficient Stock", "Empty Cart").
-    *   `ERROR`: System failures requiring intervention (e.g., External API downtime).
+```bash
+cd ecommerce-api-spring-kafka
+docker compose up --build
+```
 
-## 🛠 Tech Stack
+The Compose configuration maps the application to http://localhost:8081. Swagger UI is configured at http://localhost:8081/swagger-ui/index.html.
 
-*   **Language:** Java 17
-*   **Framework:** Spring Boot 3.4.1 (Web, Data JPA, Validation, Actuator)
-*   **Messaging:** Spring Kafka 3.3.1
-*   **Database:** PostgreSQL 14 (with Flyway for migrations)
-*   **Caching:** Redis 3.4.1
-*   **Documentation:** SpringDoc OpenAPI (Swagger)
-*   **Tooling:** Docker Compose, Lombok, MapStruct
+To run the Maven test suite from the application directory:
 
-## ⚡ Getting Started
+```bash
+./mvnw test
+```
 
-### Prerequisites
-*   Docker & Docker Compose installed
+On Windows:
 
-### Run the Application
-The entire environment (API, Database, Kafka, Zookeeper, Redis) is containerized.
+```powershell
+.\mvnw.cmd test
+```
 
-1.  Clone the repository:
-    ```bash
-    git clone https://github.com/William-Nogueira/ecommerce-api-spring-kafka.git
-    cd ecommerce-api-spring-kafka
-    ```
+**Testing note:** Test dependencies and a test source tree are present. A passing test run and measured coverage have not been independently verified as part of this documentation update. Do not quote a coverage percentage until it has been generated from a local test run.
 
-2.  Start the services:
-    ```bash
-    docker compose up -d
-    ```
+## Before describing this project on a résumé
 
-3.  The API will be available at `http://localhost:8081`.
+This is an adapted codebase. Describe it as an adaptation/extension unless you have independently implemented and can demonstrate specific changes. For every original contribution, document:
 
-## 📚 API Documentation
+1. The problem you chose to solve.
+2. The design and implementation you wrote.
+3. Tests that exercise the new behavior.
+4. Evidence in the commit history and a clear explanation of trade-offs.
 
-Interactive API documentation is available via Swagger UI. You can test endpoints, generate payloads, and view response schemas directly in the browser.
+Do not claim inherited upstream functionality as your individual contribution.
 
-👉 **[Access Swagger UI](http://localhost:8081/swagger-ui.html)**
+## License and upstream
 
-## 🏗 System Flow
-
-The system supports a complete E-commerce lifecycle with data consistency checks at every step:
-
-1.  **Onboarding & Catalog**:
-    *   **Register Customer**: `POST /api/customer` - Creates a user profile and initializes an empty shopping cart.
-    *   **Register Product**: `POST /api/product` - Adds inventory to the catalog (cached in Redis).
-2.  **Shopping Experience**:
-    *   **Add to Cart**: `POST /api/shopping-cart/{customerId}` - Validates stock availability in real-time.
-    *   Inventory is tentatively reserved or validated depending on the strategy.
-3.  **Checkout (Idempotent)**:
-    *   `POST /api/order/{customerId}` with header `Idempotency-Key`.
-    *   System checks if key exists. If yes, returns cached response.
-    *   If no, **Locks Inventory** -> **Creates Order** -> **Commits DB** -> **Sends "Clear Cart" Event** to Kafka.
-4.  **Payment Processing (Async)**:
-    *   Kafka Consumer picks up the `Payment` event.
-    *   Service calls External Payment API (Simulated) with blocking confirmation.
-    *   On success, updates Order Status to `PAID`.
-
-## 🧪 Testing & Quality
-
-*   **Unit Tests:** JUnit and Mockito for isolated logic testing.
-*   **MVC Tests:** Comprehensive testing of controllers.
-*   **Code Quality:** Strictly typed DTOs (Java Records), Custom Exception Handling (`@ControllerAdvice`), and MapStruct for clean Entity-DTO mapping.
-
-## 📄 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+The project retains the upstream MIT license and copyright notice. See [LICENSE](LICENSE) and the [upstream repository](https://github.com/William-Nogueira/ecommerce-api-spring-kafka).
