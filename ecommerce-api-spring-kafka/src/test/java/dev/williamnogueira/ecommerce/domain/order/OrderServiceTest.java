@@ -204,34 +204,39 @@ class OrderServiceTest {
 
     @Test
     void markPaidIfPendingTransitionsPendingOrderToPaid() {
-        String orderId = orderEntity.getId().toString();
-        orderEntity.setStatus(OrderStatusEnum.PENDING);
-        when(orderRepository.findById(orderEntity.getId())).thenReturn(Optional.of(orderEntity));
+        UUID orderId = orderEntity.getId();
+        when(orderRepository.transitionStatus(
+                orderId, OrderStatusEnum.PENDING, OrderStatusEnum.PAID)).thenReturn(1);
 
-        orderService.markPaidIfPending(orderId);
+        orderService.markPaidIfPending(orderId.toString());
 
-        assertThat(orderEntity.getStatus()).isEqualTo(OrderStatusEnum.PAID);
-        verify(orderRepository).save(orderEntity);
+        verify(orderRepository).transitionStatus(
+                orderId, OrderStatusEnum.PENDING, OrderStatusEnum.PAID);
+        verify(orderRepository, never()).findById(orderId);
     }
 
     @Test
     void markPaidIfPendingDoesNotSaveAlreadyPaidOrderAgain() {
-        String orderId = orderEntity.getId().toString();
+        UUID orderId = orderEntity.getId();
         orderEntity.setStatus(OrderStatusEnum.PAID);
-        when(orderRepository.findById(orderEntity.getId())).thenReturn(Optional.of(orderEntity));
+        when(orderRepository.transitionStatus(
+                orderId, OrderStatusEnum.PENDING, OrderStatusEnum.PAID)).thenReturn(0);
+        when(orderRepository.findById(orderId)).thenReturn(Optional.of(orderEntity));
 
-        orderService.markPaidIfPending(orderId);
+        orderService.markPaidIfPending(orderId.toString());
 
         verify(orderRepository, never()).save(any());
     }
 
     @Test
     void markPaidIfPendingDoesNotOverwriteFailedOrder() {
-        String orderId = orderEntity.getId().toString();
+        UUID orderId = orderEntity.getId();
         orderEntity.setStatus(OrderStatusEnum.FAILED);
-        when(orderRepository.findById(orderEntity.getId())).thenReturn(Optional.of(orderEntity));
+        when(orderRepository.transitionStatus(
+                orderId, OrderStatusEnum.PENDING, OrderStatusEnum.PAID)).thenReturn(0);
+        when(orderRepository.findById(orderId)).thenReturn(Optional.of(orderEntity));
 
-        orderService.markPaidIfPending(orderId);
+        orderService.markPaidIfPending(orderId.toString());
 
         assertThat(orderEntity.getStatus()).isEqualTo(OrderStatusEnum.FAILED);
         verify(orderRepository, never()).save(any());
