@@ -48,7 +48,7 @@ public class PaymentService {
             kafkaTemplate.send(PAYMENT_RESPONSE_TOPIC, orderId);
             return;
         }
-        if (attemptStatus != PaymentAttemptStatus.PROCESSING) {
+        if (attemptStatus != PaymentAttemptStatus.CLAIMED) {
             log.warn("Skipping payment event for Order ID: [{}] with existing attempt status [{}].",
                     orderId, attemptStatus);
             return;
