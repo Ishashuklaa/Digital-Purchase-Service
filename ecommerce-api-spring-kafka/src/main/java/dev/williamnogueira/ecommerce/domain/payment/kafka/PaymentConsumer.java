@@ -1,7 +1,6 @@
 package dev.williamnogueira.ecommerce.domain.payment.kafka;
 
 import dev.williamnogueira.ecommerce.domain.order.OrderService;
-import dev.williamnogueira.ecommerce.domain.order.OrderStatusEnum;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.kafka.annotation.KafkaListener;
@@ -20,6 +19,6 @@ public class PaymentConsumer {
     @KafkaListener(topics = PAYMENT_RESPONSE_TOPIC, groupId = GROUP_ID)
     public void consumePaymentResponse(String orderId) {
         log.info("Received payment confirmation event from Kafka for Order ID: [{}]", orderId);
-        orderService.updateStatus(orderId, OrderStatusEnum.PAID);
+        orderService.markPaidIfPending(orderId);
     }
 }
