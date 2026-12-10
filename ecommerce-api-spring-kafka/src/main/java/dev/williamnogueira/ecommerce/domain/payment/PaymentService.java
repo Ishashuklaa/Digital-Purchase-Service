@@ -24,9 +24,14 @@ public class PaymentService {
     private final WebClient webClient;
     private final OrderService orderService;
 
-    public PaymentService(@Value("${payment.api.url}") String paymentApiUrl, KafkaTemplate<String, String> kafkaTemplate, OrderService orderService) {
+    public PaymentService(
+            @Value("${payment.api.url}") String paymentApiUrl,
+            WebClient.Builder webClientBuilder,
+            KafkaTemplate<String, String> kafkaTemplate,
+            OrderService orderService
+    ) {
         this.kafkaTemplate = kafkaTemplate;
-        this.webClient = WebClient.create(paymentApiUrl);
+        this.webClient = webClientBuilder.baseUrl(paymentApiUrl).build();
         this.orderService = orderService;
     }
 
